@@ -1,0 +1,8 @@
+site/
+.cache/
+__pycache__/
+# 原始笔记只留在本地，不推到 GitHub（删掉下面两行则一并备份到仓库）
+inbox/*
+!inbox/.gitkeep
+# Obsidian 个人界面状态
+.obsidian/workspace*.json

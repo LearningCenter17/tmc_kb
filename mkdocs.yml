@@ -1,0 +1,39 @@
+site_name: 中医知识库
+# site_url: https://<你的GitHub用户名>.github.io/<仓库名>/
+docs_dir: docs
+
+theme:
+  name: material
+  language: zh
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - search.suggest
+    - search.highlight
+  palette:
+    - scheme: default
+      toggle: {icon: material/brightness-7, name: 深色模式}
+    - scheme: slate
+      toggle: {icon: material/brightness-4, name: 浅色模式}
+
+hooks:
+  - hooks/nav.py   # 去前缀、条文按篇折叠
+
+plugins:
+  - search:
+      lang: zh
+  - obsidian-bridge
+  - tags
+
+markdown_extensions:
+  - attr_list
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+
+# 不发布的内容（按需取消注释）
+exclude_docs: |
+  # 90-医案与笔记/
