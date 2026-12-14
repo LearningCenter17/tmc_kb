@@ -1,5 +1,5 @@
 site_name: 中医知识库
-# site_url: https://<你的GitHub用户名>.github.io/<仓库名>/
+site_url: https://learningcenter17.github.io/tmc_kb/
 docs_dir: docs
 
 theme:
