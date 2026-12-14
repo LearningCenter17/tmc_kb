@@ -18,7 +18,11 @@ split_classics.py — 把《伤寒论》《金匮要略》原文拆成中医知�
   20-伤寒论/篇章/<篇名>.md        篇章目录
   40-方剂/<方名>.md               方剂占位文件（status: stub，带原书方文）
 
-已存在的条文文件默认跳过（不覆盖你的笔记），--force 才覆盖。
+已存在的条文文件默认不覆盖（保留你的笔记），只做两件事：
+  - “## 原文”节为空或为“待补原文”时填入原文，同时去掉 status: stub，
+    标题若只是编号（如“# SHL-040”）换成正式标题；
+  - 补上 frontmatter 里缺少或为空的字段（chapter、篇/六经、aliases 等），已有值不动。
+--force 才整篇覆盖。
 已存在的方剂/篇章文件只补充缺失的链接，不改动其它内容。
 """
 import argparse
@@ -169,30 +173,59 @@ def ylist(names):
     return "[" + ", ".join(f'"[[{x}]]"' for x in names) + "]"
 
 
-def render_tiao(it, book, prev_id, next_id):
+def tiao_fields(it, book):
+    """条文 frontmatter 字段，按输出顺序排列的 (键, 值) 列表。"""
     bk = BOOKS[book]
     if book == "shl":
         alias = [f"伤寒论第{it['n']}条"]
-        title = f"伤寒论 第{it['n']}条"
-        extra = f"六经: {liujing_of(it['chapter'])}\n"
+        extra = [("六经", liujing_of(it["chapter"]))]
     else:
         alias = [f"金匮{it['chapter'] or ''}第{it['n']}条"]
-        title = f"金匮要略·{it['chapter'] or ''} 第{it['n']}条"
-        extra = f"篇: {it['chap_no']}\n"
+        extra = [("篇", str(it["chap_no"]))]
+    return [
+        ("id", it["id"]),
+        ("type", "条文"),
+        ("source", bk["name"]),
+        ("chapter", it["chapter"] or ""),
+        *extra,
+        ("方剂", ylist(it["refs"])),
+        ("证候", "[]"), ("症状", "[]"), ("脉象", "[]"),
+        ("aliases", "[" + ", ".join(f'"{a}"' for a in alias) + "]"),
+        ("tags", "[条文]"),
+    ]
 
-    fm = (
-        "---\n"
-        f"id: {it['id']}\n"
-        "type: 条文\n"
-        f"source: {bk['name']}\n"
-        f"chapter: {it['chapter'] or ''}\n"
-        f"{extra}"
-        f"方剂: {ylist(it['refs'])}\n"
-        "证候: []\n症状: []\n脉象: []\n"
-        "aliases: [" + ", ".join(f'"{a}"' for a in alias) + "]\n"
-        "tags: [条文]\n"
-        "---\n"
-    )
+
+def tiao_title(it, book):
+    if book == "shl":
+        return f"伤寒论 第{it['n']}条"
+    return f"金匮要略·{it['chapter'] or ''} 第{it['n']}条"
+
+
+def finish_stub(text, it, book):
+    """原文刚补上的占位文件：去掉 status: stub；标题若只是编号（如“# SHL-040”）就换成正式标题。
+    自己改过的标题不动。返回 (新文本, 改了什么)。"""
+    lines = text.split("\n")
+    done = []
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                break
+            if re.match(r"^status\s*:\s*['\"]?stub['\"]?\s*$", lines[i]):
+                del lines[i]
+                done.append("stub")
+                break
+    for i, line in enumerate(lines):
+        if line.startswith("# "):
+            if line[2:].strip() == it["id"]:
+                lines[i] = f"# {tiao_title(it, book)}"
+                done.append("title")
+            break
+    return "\n".join(lines), done
+
+
+def render_tiao(it, book, prev_id, next_id):
+    title = tiao_title(it, book)
+    fm = "---\n" + "".join(f"{k}: {v}\n" for k, v in tiao_fields(it, book)) + "---\n"
     body = [f"# {title}", "", "## 原文", "", it["text"], ""]
     if it["fang"]:
         body += ["## 附方", ""]
@@ -269,6 +302,77 @@ def add_links_under(text, heading, ids):
     return "\n".join(lines), len(new)
 
 
+def fill_frontmatter(text, fields):
+    """已存在的文件：补上 frontmatter 里缺少的字段（没有这个键，或值为空）；
+    已有值的字段不动。没有 frontmatter 就新建。返回 (新文本, 补了哪些键)。"""
+    lines = text.split("\n")
+    end = None
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() == "---":
+                end = i
+                break
+    if end is None:
+        lines[0:0] = ["---", "---"]
+        end = 1
+    added = []
+    for key, value in fields:
+        if value in ("", None):
+            continue
+        hit = None
+        for i in range(1, end):
+            if re.match(rf"^{re.escape(key)}\s*:", lines[i]):
+                hit = i
+                break
+        if hit is not None:
+            cur = lines[hit].split(":", 1)[1].strip().strip('"').strip("'")
+            if cur:
+                continue
+            lines[hit] = f"{key}: {value}"
+        else:
+            lines.insert(end, f"{key}: {value}")
+            end += 1
+        added.append(key)
+    return "\n".join(lines), added
+
+
+PLACEHOLDER_ORIG = {"", "（待补原文）", "(待补原文)", "待补原文"}
+
+
+def fill_original(text, orig):
+    """已存在的条文文件：只在“## 原文”节为空或只有“待补原文”时填入原文；返回 (新文本, 是否改动)。
+    原文节已有内容的不动；没有原文节的，在一级标题后（没有标题就在 frontmatter 后）插入。"""
+    lines = text.split("\n")
+    try:
+        start = lines.index("## 原文")
+    except ValueError:
+        pos = 0
+        if lines and lines[0].strip() == "---":
+            for i in range(1, len(lines)):
+                if lines[i].strip() == "---":
+                    pos = i + 1
+                    break
+        for i in range(pos, len(lines)):
+            if lines[i].startswith("# "):
+                pos = i + 1
+                break
+        block = ["", "## 原文", "", orig]
+        if pos >= len(lines) or lines[pos].strip():
+            block.append("")
+        lines[pos:pos] = block
+        return "\n".join(lines), True
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        if lines[i].startswith("#") or lines[i].strip() == "---":
+            end = i
+            break
+    current = "".join(l.strip() for l in lines[start + 1:end])
+    if current not in PLACEHOLDER_ORIG:
+        return text, False
+    lines[start + 1:end] = ["", orig, ""]
+    return "\n".join(lines), True
+
+
 def write(path, content, dry):
     if not dry:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -307,14 +411,25 @@ def main():
                 fang[r]["ids"].append(it["id"])
 
     bdir = kb / BOOKS[book]["dir"]
-    stats = {"tiao_new": 0, "tiao_skip": 0, "fang_new": 0, "fang_upd": 0,
+    stats = {"tiao_new": 0, "tiao_fill": 0, "tiao_fm": 0, "tiao_skip": 0, "fang_new": 0, "fang_upd": 0,
              "chap_new": 0, "chap_upd": 0}
 
     # 条文
     for i, it in enumerate(items):
         p = bdir / "条文" / f"{it['id']}.md"
         if p.exists() and not args.force:
-            stats["tiao_skip"] += 1
+            old = p.read_text(encoding="utf-8")
+            new_text, orig_changed = fill_original(old, it["text"])
+            new_text, keys = fill_frontmatter(new_text, tiao_fields(it, book))
+            if orig_changed:
+                stats["tiao_fill"] += 1
+                new_text, _ = finish_stub(new_text, it, book)
+            if keys:
+                stats["tiao_fm"] += 1
+            if new_text != old:
+                write(p, new_text, dry)
+            else:
+                stats["tiao_skip"] += 1
             continue
         prev_id = items[i - 1]["id"] if i > 0 else None
         next_id = items[i + 1]["id"] if i + 1 < len(items) else None
@@ -361,7 +476,8 @@ def main():
             print(f"  ⚠ 缺少 {len(missing)} 条: {shown}")
         else:
             print(f"  ✓ 1–{total} 条齐全")
-    print(f"  条文: 新建 {stats['tiao_new']}，跳过已存在 {stats['tiao_skip']}")
+    print(f"  条文: 新建 {stats['tiao_new']}，补原文 {stats['tiao_fill']}，"
+          f"补字段 {stats['tiao_fm']}，无需改动 {stats['tiao_skip']}")
     print(f"  方剂: 新建 {stats['fang_new']}，补链接 {stats['fang_upd']}")
     print(f"  篇章: 新建 {stats['chap_new']}，补链接 {stats['chap_upd']}")
     no_fang = [it["id"] for it in items if not it["refs"]]
