@@ -5,7 +5,7 @@ MkDocs 导航整理 hook（在 mkdocs.yml 的 hooks: 中启用）
 2. “条文”目录按 frontmatter 的 chapter 分组，每篇一个可折叠小节，篇按首条编号排序
 3. 条文在导航里显示为“12 太阳中风，阳浮而阴弱…”（编号 + 原文开头）
 4. “篇章”目录不进导航（篇章页仍会生成，条文底部的篇名链接可以打开）
-5. PINYIN_SORT 里的目录（如“方剂”）按标题拼音排序
+5. PINYIN_SORT 里的目录（方剂、中药）按标题拼音排序
 """
 import re
 
@@ -18,7 +18,7 @@ PREFIX = re.compile(r"^\d+[\s\-_.]*")
 RENAME = {"index": "索引"}
 NAV_LABEL_CHARS = 12  # 导航里显示的原文字数
 
-PINYIN_SORT = {"方剂"}  # 按拼音排序的目录（去前缀后的名字）
+PINYIN_SORT = {"方剂", "中药"}  # 按拼音排序的目录（去前缀后的名字）
 
 # 方药名里的多音字，pypinyin 默认读音不对的在这里校正
 load_single_dict({
