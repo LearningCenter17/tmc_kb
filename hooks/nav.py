@@ -5,8 +5,11 @@ MkDocs 导航整理 hook（在 mkdocs.yml 的 hooks: 中启用）
 2. “条文”目录按 frontmatter 的 chapter 分组，每篇一个可折叠小节，篇按首条编号排序
 3. 条文在导航里显示为“12 太阳中风，阳浮而阴弱…”（编号 + 原文开头）
 4. “篇章”目录不进导航（篇章页仍会生成，条文底部的篇名链接可以打开）
+5. PINYIN_SORT 里的目录（如“方剂”）按标题拼音排序
 """
 import re
+
+from pypinyin import Style, lazy_pinyin, load_phrases_dict, load_single_dict
 
 from mkdocs.structure.nav import Section
 from mkdocs.structure.pages import Page
@@ -14,6 +17,18 @@ from mkdocs.structure.pages import Page
 PREFIX = re.compile(r"^\d+[\s\-_.]*")
 RENAME = {"index": "索引"}
 NAV_LABEL_CHARS = 12  # 导航里显示的原文字数
+
+PINYIN_SORT = {"方剂"}  # 按拼音排序的目录（去前缀后的名字）
+
+# 方药名里的多音字，pypinyin 默认读音不对的在这里校正
+load_single_dict({
+    ord("术"): "zhú",   # 白术、枳术、加术
+    ord("参"): "shēn",  # 参苏饮、紫参
+    ord("豉"): "chǐ",   # 栀子豉汤、葱豉汤
+    ord("调"): "tiáo",  # 调胃承气汤、川芎茶调散
+    ord("还"): "huán",  # 还少丹
+})
+load_phrases_dict({"射干": [["shè"], ["gān"]]})
 
 FM = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
 
@@ -78,6 +93,23 @@ def _group_tiao(section):
     section.children = new_children + others
 
 
+def _pinyin_key(item):
+    # 导航阶段页面标题还没读出来，用文件名（方名）排序
+    title = item.file.name if isinstance(item, Page) else (item.title or "")
+    # 先按无调拼音，再按带调拼音，最后按原字，保证顺序稳定
+    return (
+        lazy_pinyin(title, style=Style.NORMAL),
+        lazy_pinyin(title, style=Style.TONE3),
+        title,
+    )
+
+
+def _sort_pinyin(section):
+    index = [c for c in section.children if isinstance(c, Page) and c.is_index]
+    rest = [c for c in section.children if c not in index]
+    section.children = index + sorted(rest, key=_pinyin_key)
+
+
 def _walk(items, parent=None):
     kept = []
     for item in items:
@@ -90,6 +122,8 @@ def _walk(items, parent=None):
                 _group_tiao(item)
             else:
                 item.children = _walk(item.children, item)
+                if raw in PINYIN_SORT:
+                    _sort_pinyin(item)
         kept.append(item)
     return kept
 
