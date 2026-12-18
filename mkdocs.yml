@@ -19,6 +19,7 @@ theme:
 
 hooks:
   - hooks/nav.py   # 去前缀、条文按篇折叠
+  - hooks/backlinks.py   # 相关笔记按类型分组
 
 plugins:
   - search:
@@ -29,6 +30,7 @@ plugins:
 markdown_extensions:
   - attr_list
   - admonition
+  - pymdownx.details
   - tables
   - toc:
       permalink: true
